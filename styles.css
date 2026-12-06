@@ -52,12 +52,16 @@ h2 { font-size: 1.15rem; margin-bottom: .4rem; }
 .entry label { display: grid; min-width: 0; gap: .25rem; color: var(--muted); font-size: .85rem; }
 .entry input, .entry select { width: 100%; color: var(--ink); }
 .numbers, .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.buttons { margin-block: .3rem; }
+.buttons { margin-block: .3rem; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
 .track { border-top: 1px solid var(--line); padding: .65rem 0 .25rem; }
 .track strong { display: inline-block; padding-left: .55rem; border-left: 4px solid var(--voice); }
 .track small { color: var(--muted); margin-left: .4rem; }
 .ranges { margin: .45rem 0; display: flex; gap: .4rem; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .ranges button { font-size: .82rem; font-weight: 500; }
+.pan-row { display: flex; align-items: center; gap: .55rem; margin: .35rem 0 .15rem; }
+.pan-row label { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+.pan-slider { flex: 1; min-width: 7rem; accent-color: var(--accent, #2f6b57); }
+.pan-row output { min-width: 3.2rem; font-size: .8rem; font-variant-numeric: tabular-nums; text-align: end; color: var(--ink); }
 .source-wave { margin-top: 1rem; background: #f2efe6; border-radius: 10px; overflow: hidden; }
 canvas { width: 100%; display: block; }
 #lanes { height: 134px; }
@@ -78,6 +82,8 @@ details summary { min-height: 44px; display: list-item; padding: .6rem 0; cursor
 .cut-actions { display: flex; gap: .3rem; flex-wrap: wrap; }
 .transport { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: .5rem 0 max(.5rem, env(safe-area-inset-bottom)); z-index: 1; }
 .transport p { font-size: .85rem; }
+.monitor-channel { display: flex; flex-direction: column; gap: .15rem; font-size: .72rem; color: var(--muted); margin-inline: auto .5rem; }
+.monitor-channel select { min-width: 6.5rem; }
 #position { color: var(--muted); margin-top: .15rem; font-variant-numeric: tabular-nums; }
 #error { background: #f9e5d8; border: 1px solid #e4b99e; border-radius: 8px; padding: .75rem; margin: .75rem 0; }
 #error button { margin-top: .5rem; }

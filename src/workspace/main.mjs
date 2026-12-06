@@ -2,9 +2,10 @@ import { recordings, synthesize, framesPerMs } from '../fixtures/catalog.mjs';
 import { canonicalRanges, parseRange } from '../consent/ranges.mjs';
 import { appendCut, moveCut } from '../edit/cuts.mjs';
 import { bookmarkShelf } from '../edit/bookmarks.mjs';
-import { compile, coverage, partition, render, waveform } from '../audio/mix.mjs';
+import { compile, coverage, downmix, partition, render, renderStereo, waveform } from '../audio/mix.mjs';
+import { normalizePan, panLabel } from '../audio/pan.mjs';
 import { Player } from '../playback/player.mjs';
-import { downloadRelease, prepareRelease } from '../release/wav.mjs';
+import { downloadRelease, prepareRelease, prepareStereoRelease } from '../release/wav.mjs';
 import { restoreDrafts, serializeDrafts, storageKey } from './drafts.mjs';
 import { bookmarkDesk } from './bookmark-desk.mjs';
 import { copiesDesk } from './copies-desk.mjs';
@@ -26,6 +27,8 @@ let recording = recordings[0];
 let drafts;
 let stems;
 let pending = 0;
+let monitorChannel = 'stereo';
+let lastAudition = null;
 
 const player = new Player(
   (elapsed, source) => {
@@ -43,6 +46,7 @@ function showError(message) {
 function stopPlayback(message = '等待试听') {
   pending += 1;
   player.stop();
+  lastAudition = null;
   byId('status').textContent = message;
   byId('position').textContent = '原带 · —';
   byId('stop').disabled = true;
@@ -89,23 +93,28 @@ function drawWave(canvas, tracks) {
 
 function paint() {
   if (!drafts || !stems) return;
-  const { grants, cuts } = drafts[recording.id];
-  const plan = compile(recording, grants, cuts);
+  const { grants, cuts, pans } = drafts[recording.id];
+  const plan = compile(recording, grants, cuts, 'public', pans);
   drawWave(byId('lanes'), recording.tracks.map(track => ({
     samples: stems[track.id], color: track.color, grants: grants[track.id]
   })));
-  drawWave(byId('output-wave'), [{ samples: render(plan, stems).samples, color: '#245c49', grants: [] }]);
+  drawWave(byId('output-wave'), [{ samples: downmix(renderStereo(plan, stems).channels), color: '#245c49', grants: [] }]);
 }
 
 function showDraft() {
-  const { grants, cuts } = drafts[recording.id];
+  const { grants, cuts, pans } = drafts[recording.id];
   byId('grants').innerHTML = recording.tracks.map(track => {
     const ranges = grants[track.id].map((range, index) =>
       '<button type="button" data-track="' + track.id + '" data-grant="' + index + '" aria-label="移除'
       + track.name + ' ' + rangeLabel(range) + '许可">' + rangeLabel(range) + ' ×</button>');
+    const pan = pans[track.id];
+    const panControl = '<div class="pan-row"><label for="pan-' + track.id + '">左右位置</label>'
+      + '<input type="range" id="pan-' + track.id + '" class="pan-slider" data-pan-track="' + track.id
+      + '" min="0" max="1" step="0.01" value="' + pan + '" aria-label="' + track.name + ' 的左右声像">'
+      + '<output data-pan-label="' + track.id + '">' + panLabel(pan) + '</output></div>';
     return '<div class="track"><strong style="--voice:' + track.color + '">' + track.name
       + '</strong><small>' + track.role + '</small><div class="ranges">'
-      + (ranges.join('') || '<small>未获许可</small>') + '</div></div>';
+      + (ranges.join('') || '<small>未获许可</small>') + '</div>' + panControl + '</div>';
   }).join('');
 
   byId('regions').innerHTML = partition(recording, grants).map(region => {
@@ -118,7 +127,7 @@ function showDraft() {
       + '</span><span class="region-status">' + label + '</span></button></li>';
   }).join('');
 
-  const plan = compile(recording, grants, cuts);
+  const plan = compile(recording, grants, cuts, 'public', pans);
   const report = coverage(plan);
   byId('coverage').textContent = cuts.length
     ? '时长 ' + seconds(plan.durationMs) + ' 秒 · 有许可声部 ' + seconds(report.withAudio)
@@ -133,6 +142,7 @@ function showDraft() {
     + '<button type="button" data-remove>移除</button></div></li>'
   ).join('');
   byId('save-wav').disabled = !cuts.length;
+  byId('save-wav-stereo').disabled = !cuts.length;
   byId('play-cut').disabled = !cuts.length;
   paint();
 }
@@ -179,16 +189,38 @@ async function listen(cuts, mode, label) {
   const epoch = pending;
   byId('stop').disabled = false;
   try {
-    const audio = render(compile(recording, drafts[recording.id].grants, cuts, mode), stems);
-    const started = await player.play(audio);
+    const draft = drafts[recording.id];
+    const audio = renderStereo(compile(recording, draft.grants, cuts, mode, draft.pans));
+    lastAudition = { cuts, mode, label, audio };
+    const started = await player.play(audio, monitorChannel);
     if (epoch !== pending) return;
-    if (started) byId('status').textContent = label + ' · 播放中';
+    if (started) byId('status').textContent = label + ' · 播放中 · ' + channelCaption(monitorChannel);
     else stopPlayback();
   } catch {
     if (epoch === pending) {
       stopPlayback('试听未启动');
       showError('浏览器未能启动声音。请保持此页面在前台并再次点击试听。');
     }
+  }
+}
+
+function channelCaption(channel) {
+  return channel === 'stereo' ? '立体声' : channel === 'left' ? '左声道' : '右声道';
+}
+
+// 校对时在立体声/左/右之间切换：若正在播放，从成片同一时刻继续。
+async function switchMonitorChannel(channel) {
+  monitorChannel = channel;
+  if (!player.isPlaying || !lastAudition) return;
+  const resumeAt = player.positionMs;
+  const { audio, label } = lastAudition;
+  const epoch = pending;
+  try {
+    const started = await player.play(audio, channel, resumeAt);
+    if (epoch !== pending || !started) return;
+    byId('status').textContent = label + ' · 播放中 · ' + channelCaption(channel);
+  } catch {
+    if (epoch === pending) stopPlayback('试听未启动');
   }
 }
 
@@ -211,6 +243,24 @@ byId('grants').addEventListener('click', attempt(event => {
   const { track, grant } = button.dataset;
   const ranges = draft.grants[track].filter((_, index) => index !== Number(grant));
   commit({ ...draft, grants: { ...draft.grants, [track]: ranges } });
+}));
+byId('grants').addEventListener('input', event => {
+  const slider = event.target.closest('[data-pan-track]');
+  if (!slider) return;
+  const draft = drafts[recording.id];
+  const track = slider.dataset.panTrack;
+  const pan = normalizePan(slider.value);
+  const output = byId('grants').querySelector('[data-pan-label="' + track + '"]');
+  if (output) output.textContent = panLabel(pan);
+  // 拖动过程中只更新内存里的声像，避免重绘打断滑杆；松手时由 change 持久化。
+  drafts = { ...drafts, [recording.id]: { ...draft, pans: { ...draft.pans, [track]: pan } } };
+});
+byId('grants').addEventListener('change', attempt(event => {
+  const slider = event.target.closest('[data-pan-track]');
+  if (!slider) return;
+  const draft = drafts[recording.id];
+  const pan = normalizePan(slider.value);
+  commit({ ...draft, pans: { ...draft.pans, [track]: pan } });
 }));
 byId('regions').addEventListener('click', event => {
   const button = event.target.closest('[data-start]');
@@ -243,6 +293,12 @@ byId('stop').addEventListener('click', () => stopPlayback('试听已停止'));
 byId('play-cut').addEventListener('click', attempt(() => listen(drafts[recording.id].cuts, 'public', '成片试听')));
 byId('save-wav').addEventListener('click', attempt(() => {
   downloadRelease(prepareRelease(recording, drafts[recording.id], stems));
+}));
+byId('save-wav-stereo').addEventListener('click', attempt(() => {
+  downloadRelease(prepareStereoRelease(recording, drafts[recording.id], stems));
+}));
+byId('monitor-channel').addEventListener('change', attempt(event => {
+  switchMonitorChannel(event.target.value);
 }));
 byId('reset').addEventListener('click', attempt(() => {
   const defaults = restoreDrafts(recordings, null);

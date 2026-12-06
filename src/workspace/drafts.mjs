@@ -1,11 +1,13 @@
 import { normalizeGrants } from '../consent/ranges.mjs';
 import { normalizeCuts } from '../edit/cuts.mjs';
+import { normalizePans } from '../audio/pan.mjs';
 
 export const storageKey = 'foldtone.drafts.v1';
 
 export function initialDraft(recording) {
   return {
     grants: normalizeGrants(recording, recording.defaultGrants),
+    pans: normalizePans(recording, {}),
     cuts: recording.defaultCuts.map(([start, end], index) => ({ id: 'cut-' + (index + 1), start, end }))
   };
 }
@@ -26,6 +28,7 @@ export function restoreDrafts(recordings, raw) {
     }
     return [recording.id, {
       grants: normalizeGrants(recording, draft.grants),
+      pans: normalizePans(recording, draft.pans),
       cuts: normalizeCuts(draft.cuts, recording.durationMs)
     }];
   }));

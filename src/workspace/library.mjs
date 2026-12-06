@@ -1,5 +1,6 @@
 import { normalizeGrants } from "../consent/ranges.mjs";
 import { normalizeCuts } from "../edit/cuts.mjs";
+import { normalizePans } from "../audio/pan.mjs";
 
 const libraryKey = "foldtone.workshop-copies.v1";
 const maxItems = 24;
@@ -15,7 +16,11 @@ function safeDraft(recording, data) {
   if (!data || typeof data !== "object" || !data.grants || !Array.isArray(data.cuts)) {
     throw new Error("副本缺少声部许可或摘录。");
   }
-  return { grants: normalizeGrants(recording, data.grants), cuts: normalizeCuts(data.cuts, recording.durationMs) };
+  return {
+    grants: normalizeGrants(recording, data.grants),
+    pans: normalizePans(recording, data.pans),
+    cuts: normalizeCuts(data.cuts, recording.durationMs),
+  };
 }
 
 export function describeCopy(recording, copy) {
